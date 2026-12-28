@@ -4,6 +4,7 @@
     <string name="gpu_unsupported">The GPU cannot draw for iOS: this device is not supported.</string>
     <string name="gpu_start_failed">GPU rendering failed to start for iOS. Your installed apps and data are kept.</string>
     <string name="gpu_check_failed">The GPU check could not finish. Try checking again.</string>
+    <string name="gpu_mtk6855_warning">Known compatibility risk: iDroid users with MediaTek MT6855-family phones and the IMG PowerVR BXM-8-256 have reported GPU freezes and crashes after the initial GPU check passes. A related Moto G56 report is tracked in iDroid issue #2986. A successful check does not guarantee stable graphics. CPU rendering is available below, but is much slower and some screens or apps may not draw correctly.</string>
     <string name="gpu_required_before">Earlier versions drew iOS on the processor here without asking. That is now for you to choose, at the bottom of this page. What is installed is kept.</string>
     <string name="gpu_required_android">Hardware rendering needs Android 11 or later: this device is not supported.</string>
     <string name="gpu_required_build">This build of the app has no GPU support.</string>

@@ -54,6 +54,16 @@ final class Gpu {
     }
 
     /**
+     * MT6855-family PowerVR BXM-8-256 devices have reported iDroid GPU-host
+     * crashes after the basic Vulkan probe succeeds (see issue #2986).
+     * This is a warning signal, not a declaration that every such device fails.
+     */
+    static boolean knownMediaTekPowerVrRisk(String socModel) {
+        return socModel != null
+                && socModel.toUpperCase(java.util.Locale.ROOT).contains("MT6855");
+    }
+
+    /**
      * Mesa's Turnip (Adreno) and PanVK (ARM Mali Bifrost/Valhall over mali_kbase) and what loads
      * them (libidroid_vulkan.so + libadrenotools via gpu-host --driver), where the device's own
      * driver is below metal2vulkan's floor.

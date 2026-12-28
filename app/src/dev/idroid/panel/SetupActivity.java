@@ -650,6 +650,10 @@ public final class SetupActivity extends Activity {
         if (bootRefused()) text(body, words(getText(R.string.gpu_start_failed)), 16, WHITE);
         else if (gpu != Gpu.Probe.FAILED) text(body, getString(R.string.gpu_body), 16, WHITE);
         boolean allowed = cpuAllowed();
+        // Build.SOC_MODEL is available from API 31. Keep the warning specific to the
+        // MT6855 family; a green host-start probe does not exercise later UI pipelines.
+        boolean knownPowerVrRisk = Build.VERSION.SDK_INT >= 31
+                && Gpu.knownMediaTekPowerVrRisk(Build.SOC_MODEL);
         if (!Gpu.supportsHost()) {
             if (allowed) {
                 item(R.string.gpu_title, getString(R.string.gpu_old_android), AMBER);
@@ -674,7 +678,7 @@ public final class SetupActivity extends Activity {
         }
         // Require a working GPU or explicit CPU consent, including after an inconclusive check.
         boolean blocked = gpu.cpuRendering() && !allowed;
-        if (firmwareNext && !blocked) {
+        if (firmwareNext && !blocked && !knownPowerVrRisk) {
             firmwareNext = false;
             go(Step.FIRMWARE);
             return;
@@ -692,6 +696,8 @@ public final class SetupActivity extends Activity {
         }
         boolean unsupported = blocked && gpu != Gpu.Probe.FAILED;
         if (unsupported) sayWhatChanged();
+        if (knownPowerVrRisk)
+            text(body, getString(R.string.gpu_mtk6855_warning), 14, AMBER);
         if (gpu == Gpu.Probe.NO_HOST || gpu == Gpu.Probe.REFUSED || gpu == Gpu.Probe.FAILED) {
             if (unsupported) text(body, getString(R.string.gpu_required_report), 14, GREY);
             else if (allowed && Device.current(this) == Device.PHONE)
@@ -729,6 +735,20 @@ public final class SetupActivity extends Activity {
             });
             // The check runs without a display. Keep a way out if full boots keep failing.
             if (!allowed) offerCpu();
+        } else if (knownPowerVrRisk && !allowed) {
+            // Offer the existing, explicit CPU fallback even if the startup-only probe passed.
+            offerCpu();
+            if (firmwareNext) {
+                next.setOnClickListener(v -> {
+                    firmwareNext = false;
+                    go(Step.FIRMWARE);
+                });
+            }
+        } else if (firmwareNext) {
+            next.setOnClickListener(v -> {
+                firmwareNext = false;
+                go(Step.FIRMWARE);
+            });
         }
     }
 

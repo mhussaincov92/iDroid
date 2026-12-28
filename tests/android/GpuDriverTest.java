@@ -499,7 +499,26 @@ public class GpuDriverTest {
         }
     }
 
+    private static void checkKnownMediaTekPowerVrRisk() {
+        String[] affected = {
+                "MT6855",
+                "MT6855G",
+                "mediatek mt6855",
+                "Dimensity 7025 (MT6855)"
+        };
+        for (String soc : affected) {
+            if (!Gpu.knownMediaTekPowerVrRisk(soc))
+                throw new AssertionError("missed affected MediaTek SoC: " + soc);
+        }
+        String[] unaffected = {null, "", "SM6475", "MT6877", "Dimensity 7060"};
+        for (String soc : unaffected) {
+            if (Gpu.knownMediaTekPowerVrRisk(soc))
+                throw new AssertionError("false positive MediaTek SoC risk: " + soc);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        checkKnownMediaTekPowerVrRisk();
         checkDriverPolicy();
         checkProbeMessages();
         checkAttempts();
