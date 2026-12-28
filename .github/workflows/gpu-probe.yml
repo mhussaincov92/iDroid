@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: GPU driver probe
+
+on:
+  pull_request:
+    paths:
+      - 'tools/gpu-probe/**'
+      - 'scripts/build-gpu-probe.sh'
+      - '.github/workflows/gpu-probe.yml'
+  workflow_dispatch:
+    inputs:
+      run_physical:
+        description: 'Also run on the physical Moto G54 (Firebase Test Lab; may incur charges)'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: Build APK and test software Vulkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Android SDK and shader compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          yes | "$SDKMANAGER" \
+            "platforms;android-35" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865" \
+            "emulator" \
+            "platform-tools" >/dev/null
+          set -o pipefail
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Check build script syntax
+        run: bash -n scripts/build-gpu-probe.sh
+      - name: Build standalone GPU probe APK
+        run: bash scripts/build-gpu-probe.sh
+      - name: Run on Android Emulator (SwiftShader only)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          gpu: swiftshader_indirect
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install build/gpu-probe/idroid-gpu-probe.apk
+            adb logcat -c
+            adb shell am start -W -n dev.idroid.gpuprobe/.GpuProbeActivity
+            complete=false
+            for attempt in $(seq 1 90); do
+              if adb logcat -d -s iDroidGpuProbe:I | grep -q 'RESULT COMPLETE'; then
+                complete=true
+                break
+              fi
+              if adb logcat -d -s iDroidGpuProbe:I | grep -q 'RESULT FAIL'; then break; fi
+              sleep 1
+            done
+            adb logcat -d -s iDroidGpuProbe:I | tee build/gpu-probe/emulator-log.txt
+            adb pull /sdcard/Android/data/dev.idroid.gpuprobe/files/reports/gpu-probe-report.txt \
+              build/gpu-probe/emulator-report.txt || true
+            if [ "$complete" != true ]; then
+              echo "::error::The Vulkan probe did not complete."
+              exit 1
+            fi
+            grep -q 'RESULT PASS' build/gpu-probe/emulator-log.txt
+      - name: Keep APK and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: idroid-gpu-probe
+          path: build/gpu-probe/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  physical-moto-g54:
+    name: Physical Moto G54 PowerVR run
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_physical == true }}
+    needs: emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download diagnostic APK
+        uses: actions/download-artifact@v8
+        with:
+          name: idroid-gpu-probe
+          path: build/gpu-probe
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_TEST_SERVICE_ACCOUNT_JSON }}
+          project_id: ${{ secrets.FIREBASE_TEST_PROJECT_ID }}
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          project_id: ${{ secrets.FIREBASE_TEST_PROJECT_ID }}
+      - name: Run on physical Moto G54 (PowerVR BXM-8-256)
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_TEST_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_PROJECT_ID" || {
+            echo "::error::Add FIREBASE_TEST_PROJECT_ID to repository Actions secrets."
+            exit 1
+          }
+          gcloud firebase test android run \
+            --project="$FIREBASE_PROJECT_ID" \
+            --type robo \
+            --app build/gpu-probe/idroid-gpu-probe.apk \
+            --device model=cancunf,version=34,locale=en,orientation=portrait \
+            --timeout 5m \
+            --results-dir "iDroid-GPU-Probe/$GITHUB_RUN_ID" \
+            --directories-to-pull /sdcard/Android/data/dev.idroid.gpuprobe/files/reports \
+            --client-details matrixLabel="iDroid PowerVR BXM-8-256 diagnostic" \
+            | tee build/gpu-probe/firebase-test-lab.txt
+      - name: Keep physical-device diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: idroid-gpu-probe-physical
+          path: build/gpu-probe/
+          if-no-files-found: ignore
+          retention-days: 14
